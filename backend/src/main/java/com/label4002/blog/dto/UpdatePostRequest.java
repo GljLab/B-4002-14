@@ -18,6 +18,8 @@ public record UpdatePostRequest(
 
         List<String> keywords,
 
-        LocalDateTime scheduledAt
+        LocalDateTime scheduledAt,
+
+        String timezone
 ) {
 }

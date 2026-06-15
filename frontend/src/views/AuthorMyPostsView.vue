@@ -3,8 +3,11 @@ import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getAuthorPosts, submitForReview, deleteAuthorPost, cancelSchedule, discardRevision } from '../api/posts'
-import type { PostSummary, PageResponse } from '../types'
+import {
+  getAuthorPosts, submitForReview, deleteAuthorPost, cancelSchedule,
+  discardRevision, createPreview, createBatchSchedule, updateScheduleWithTimezone,
+} from '../api/posts'
+import type { PostSummary, PageResponse, BatchScheduleRequest } from '../types'
 
 const router = useRouter()
 const posts = ref<PostSummary[]>([])
@@ -14,6 +17,30 @@ const searchTitle = ref('')
 const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
+
+const selectedPosts = ref<number[]>([])
+const batchDialogVisible = ref(false)
+const scheduleDialogVisible = ref(false)
+const schedulePostId = ref<number | null>(null)
+
+const batchForm = ref<BatchScheduleRequest>({
+  startDate: '',
+  repeatIntervalDays: 1,
+  timezone: 'Asia/Shanghai',
+  publishTime: '09:00',
+  postIds: [],
+})
+
+const scheduleForm = ref({
+  scheduledAt: '',
+  timezone: 'Asia/Shanghai',
+})
+
+const commonTimezones = [
+  'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul', 'Asia/Singapore',
+  'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
+  'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Australia/Sydney',
+]
 
 const statusMap: Record<string, string> = {
   DRAFT: 'info',
@@ -129,6 +156,67 @@ async function handleDiscardRevision(row: PostSummary) {
   }
 }
 
+async function handleCreatePreview(row: PostSummary) {
+  try {
+    const preview = await createPreview(row.id)
+    const url = window.location.origin + preview.previewUrl
+    await navigator.clipboard.writeText(url)
+    ElMessage.success(`预览链接已复制，有效期至 ${dayjs(preview.expiresAt).format('YYYY-MM-DD HH:mm')}`)
+  } catch {
+    ElMessage.error('创建预览链接失败')
+  }
+}
+
+function openBatchDialog() {
+  if (selectedPosts.value.length === 0) {
+    ElMessage.warning('请先选择文章')
+    return
+  }
+  batchForm.value.postIds = [...selectedPosts.value]
+  batchForm.value.startDate = dayjs().add(1, 'day').format('YYYY-MM-DD')
+  batchDialogVisible.value = true
+}
+
+async function handleBatchSchedule() {
+  try {
+    await createBatchSchedule(batchForm.value)
+    ElMessage.success('批量定时发布计划已创建')
+    batchDialogVisible.value = false
+    selectedPosts.value = []
+    await loadPosts()
+  } catch {
+    ElMessage.error('创建批量计划失败')
+  }
+}
+
+function openScheduleDialog(postId: number) {
+  schedulePostId.value = postId
+  scheduleForm.value.scheduledAt = dayjs().add(1, 'day').format('YYYY-MM-DDTHH:mm')
+  scheduleForm.value.timezone = 'Asia/Shanghai'
+  scheduleDialogVisible.value = true
+}
+
+async function handleUpdateSchedule() {
+  if (!schedulePostId.value) return
+  try {
+    await updateScheduleWithTimezone(schedulePostId.value, {
+      scheduledAt: scheduleForm.value.scheduledAt,
+      timezone: scheduleForm.value.timezone,
+    })
+    ElMessage.success('预约上线时间已更新')
+    scheduleDialogVisible.value = false
+    await loadPosts()
+  } catch {
+    ElMessage.error('更新预约时间失败')
+  }
+}
+
+function handleSelectionChange(rows: PostSummary[]) {
+  selectedPosts.value = rows
+    .filter(r => r.status === 'DRAFT' || r.status === 'REJECTED')
+    .map(r => r.id)
+}
+
 function canEdit(status: string, isRevision: boolean) {
   if (isRevision) return status === 'DRAFT' || status === 'REJECTED'
   return status === 'DRAFT' || status === 'REJECTED' || status === 'PUBLISHED'
@@ -140,6 +228,10 @@ function canSubmit(status: string) {
 
 function canDelete(status: string) {
   return status === 'DRAFT' || status === 'REJECTED'
+}
+
+function canPreview(status: string) {
+  return status === 'DRAFT' || status === 'REJECTED' || status === 'PENDING' || status === 'SCHEDULED'
 }
 
 watch(searchTitle, () => {
@@ -161,7 +253,12 @@ onMounted(loadPosts)
       <template #header>
         <div class="panel-title-wrap">
           <strong class="panel-title">文章列表</strong>
-          <el-button type="primary" @click="router.push('/author/posts/create')">新建文章</el-button>
+          <div class="header-actions">
+            <el-button type="warning" :disabled="selectedPosts.length === 0" @click="openBatchDialog">
+              批量定时发布 ({{ selectedPosts.length }})
+            </el-button>
+            <el-button type="primary" @click="router.push('/author/posts/create')">新建文章</el-button>
+          </div>
         </div>
       </template>
 
@@ -182,7 +279,14 @@ onMounted(loadPosts)
         />
       </div>
 
-      <el-table class="admin-table" v-loading="loading" :data="posts" stripe>
+      <el-table
+        class="admin-table"
+        v-loading="loading"
+        :data="posts"
+        stripe
+        @selection-change="handleSelectionChange"
+      >
+        <el-table-column type="selection" width="40" :selectable="(row: PostSummary) => row.status === 'DRAFT' || row.status === 'REJECTED'" />
         <el-table-column prop="title" label="标题" min-width="180">
           <template #default="scope">
             {{ scope.row.title }}
@@ -218,7 +322,7 @@ onMounted(loadPosts)
             {{ dayjs(scope.row.createdAt).format('YYYY-MM-DD HH:mm') }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="320" fixed="right">
+        <el-table-column label="操作" width="380" fixed="right">
           <template #default="scope">
             <el-button
               v-if="canEdit(scope.row.status, scope.row.revision)"
@@ -250,11 +354,29 @@ onMounted(loadPosts)
             <el-button
               v-if="scope.row.status === 'SCHEDULED'"
               class="action-btn"
+              type="primary"
+              link
+              @click="openScheduleDialog(scope.row.id)"
+            >
+              修改时间
+            </el-button>
+            <el-button
+              v-if="scope.row.status === 'SCHEDULED'"
+              class="action-btn"
               type="info"
               link
               @click="handleCancelSchedule(scope.row)"
             >
               取消预约
+            </el-button>
+            <el-button
+              v-if="canPreview(scope.row.status)"
+              class="action-btn"
+              type=""
+              link
+              @click="handleCreatePreview(scope.row)"
+            >
+              预览链接
             </el-button>
             <el-button
               v-if="scope.row.hasRevision && scope.row.status === 'PUBLISHED'"
@@ -291,6 +413,59 @@ onMounted(loadPosts)
         />
       </div>
     </el-card>
+
+    <el-dialog v-model="batchDialogVisible" title="批量定时发布" width="560px">
+      <el-form label-width="100px">
+        <el-form-item label="计划名称">
+          <el-input v-model="batchForm.name" placeholder="可选，如「每日更新计划」" />
+        </el-form-item>
+        <el-form-item label="开始日期" required>
+          <el-input v-model="batchForm.startDate" type="date" />
+        </el-form-item>
+        <el-form-item label="结束日期">
+          <el-input v-model="batchForm.endDate" type="date" placeholder="可选" />
+        </el-form-item>
+        <el-form-item label="发布间隔">
+          <el-input-number v-model="batchForm.repeatIntervalDays" :min="1" :max="30" />
+          <span style="margin-left: 8px; color: var(--color-text-3)">天/篇</span>
+        </el-form-item>
+        <el-form-item label="或Cron表达式">
+          <el-input v-model="batchForm.cronExpression" placeholder="如: 0 0 9 ? * MON,WED,FRI" />
+        </el-form-item>
+        <el-form-item label="发布时间">
+          <el-input v-model="batchForm.publishTime" type="time" />
+        </el-form-item>
+        <el-form-item label="目标时区">
+          <el-select v-model="batchForm.timezone" filterable>
+            <el-option v-for="tz in commonTimezones" :key="tz" :label="tz" :value="tz" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="已选文章">
+          <el-tag>{{ batchForm.postIds.length }} 篇</el-tag>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleBatchSchedule">确认创建</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="scheduleDialogVisible" title="修改预约上线时间" width="460px">
+      <el-form label-width="100px">
+        <el-form-item label="发布时间" required>
+          <el-input v-model="scheduleForm.scheduledAt" type="datetime-local" />
+        </el-form-item>
+        <el-form-item label="目标时区">
+          <el-select v-model="scheduleForm.timezone" filterable>
+            <el-option v-for="tz in commonTimezones" :key="tz" :label="tz" :value="tz" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="scheduleDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleUpdateSchedule">确认修改</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -327,6 +502,11 @@ onMounted(loadPosts)
   font-size: 16px;
   font-weight: 650;
   color: var(--color-text-1);
+}
+
+.header-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 .filter-bar {

@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 public class NotificationEntity {
 
     public enum NotificationType {
-        REPLY, MENTION, UPVOTE, REPORT_RESULT
+        REPLY, MENTION, UPVOTE, REPORT_RESULT, SCHEDULE_FAILURE
     }
 
     @Id

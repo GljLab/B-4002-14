@@ -8,8 +8,11 @@ public record ScheduledTaskDTO(
         Long authorId,
         String authorName,
         LocalDateTime scheduledAt,
+        String timezone,
         boolean isRevision,
         Long parentPostId,
-        String status
+        String status,
+        int retryCount,
+        LocalDateTime lastRetryAt
 ) {
 }

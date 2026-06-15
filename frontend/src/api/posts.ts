@@ -11,6 +11,13 @@ import type {
   ChangePasswordPayload,
   RevisionDiffDTO,
   ScheduledTaskDTO,
+  ScheduledTaskLogDTO,
+  PostPreviewDTO,
+  BatchScheduleDTO,
+  BatchScheduleRequest,
+  ScheduleStatsDTO,
+  ScheduleCalendarDTO,
+  UpdateScheduleRequest,
 } from '../types'
 
 export async function getPublicPosts(
@@ -127,8 +134,8 @@ export async function cancelSchedule(id: number): Promise<void> {
   await http.put(`/author/posts/${id}/cancel-schedule`)
 }
 
-export async function updateSchedule(id: number, scheduledAt: string): Promise<void> {
-  await http.put(`/author/posts/${id}/schedule`, null, { params: { scheduledAt } })
+export async function updateSchedule(id: number, scheduledAt: string, timezone?: string): Promise<void> {
+  await http.put(`/author/posts/${id}/schedule`, null, { params: { scheduledAt, timezone: timezone || 'Asia/Shanghai' } })
 }
 
 export async function getRevisionDiff(id: number): Promise<RevisionDiffDTO> {
@@ -160,5 +167,46 @@ export async function adminCancelSchedule(id: number): Promise<void> {
 
 export async function getRevisionDiffAdmin(id: number): Promise<RevisionDiffDTO> {
   const { data } = await http.get<RevisionDiffDTO>(`/admin/reviews/${id}/revision-diff`)
+  return data
+}
+
+export async function createPreview(postId: number): Promise<PostPreviewDTO> {
+  const { data } = await http.post<PostPreviewDTO>(`/author/schedule/preview/${postId}`)
+  return data
+}
+
+export async function createBatchSchedule(payload: BatchScheduleRequest): Promise<BatchScheduleDTO> {
+  const { data } = await http.post<BatchScheduleDTO>('/author/schedule/batch', payload)
+  return data
+}
+
+export async function listBatchSchedules(): Promise<BatchScheduleDTO[]> {
+  const { data } = await http.get<BatchScheduleDTO[]>('/author/schedule/batch')
+  return data
+}
+
+export async function cancelBatchSchedule(batchId: number): Promise<void> {
+  await http.delete(`/author/schedule/batch/${batchId}`)
+}
+
+export async function updateScheduleWithTimezone(id: number, payload: UpdateScheduleRequest): Promise<void> {
+  await http.put(`/author/schedule/posts/${id}`, payload)
+}
+
+export async function getScheduleCalendar(year: number, month: number): Promise<ScheduleCalendarDTO> {
+  const { data } = await http.get<ScheduleCalendarDTO>('/author/schedule/calendar', { params: { year, month } })
+  return data
+}
+
+export async function getScheduleStats(start?: string, end?: string): Promise<ScheduleStatsDTO> {
+  const params: Record<string, unknown> = {}
+  if (start) params.start = start
+  if (end) params.end = end
+  const { data } = await http.get<ScheduleStatsDTO>('/author/schedule/stats', { params })
+  return data
+}
+
+export async function getTaskLogs(postId: number, page = 1, size = 20): Promise<PageResponse<ScheduledTaskLogDTO>> {
+  const { data } = await http.get<PageResponse<ScheduledTaskLogDTO>>(`/author/schedule/logs/${postId}`, { params: { page, size } })
   return data
 }

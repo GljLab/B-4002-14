@@ -46,6 +46,15 @@ public class PostEntity {
     @Column(name = "scheduled_at")
     private LocalDateTime scheduledAt;
 
+    @Column(name = "timezone", length = 50)
+    private String timezone;
+
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount = 0;
+
+    @Column(name = "last_retry_at")
+    private LocalDateTime lastRetryAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "parent_post_id")
     private PostEntity parentPost;
@@ -136,6 +145,30 @@ public class PostEntity {
 
     public void setScheduledAt(LocalDateTime scheduledAt) {
         this.scheduledAt = scheduledAt;
+    }
+
+    public String getTimezone() {
+        return timezone;
+    }
+
+    public void setTimezone(String timezone) {
+        this.timezone = timezone;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public void setRetryCount(int retryCount) {
+        this.retryCount = retryCount;
+    }
+
+    public LocalDateTime getLastRetryAt() {
+        return lastRetryAt;
+    }
+
+    public void setLastRetryAt(LocalDateTime lastRetryAt) {
+        this.lastRetryAt = lastRetryAt;
     }
 
     public PostEntity getParentPost() {

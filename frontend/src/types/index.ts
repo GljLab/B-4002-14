@@ -18,6 +18,7 @@ export interface CreatePostPayload {
   categoryId?: number | null
   keywords?: string[]
   scheduledAt?: string | null
+  timezone?: string | null
 }
 
 export interface UpdatePostPayload {
@@ -26,6 +27,7 @@ export interface UpdatePostPayload {
   categoryId?: number | null
   keywords?: string[]
   scheduledAt?: string | null
+  timezone?: string | null
 }
 
 export interface PostSummary {
@@ -350,9 +352,12 @@ export interface ScheduledTaskDTO {
   authorId: number
   authorName: string
   scheduledAt: string
+  timezone: string | null
   isRevision: boolean
   parentPostId: number | null
   status: string
+  retryCount: number
+  lastRetryAt: string | null
 }
 
 export interface ImageDTO {
@@ -699,4 +704,89 @@ export interface NotificationListResponse {
 
 export interface MessageResponse {
   message: string
+}
+
+export interface ScheduledTaskLogDTO {
+  id: number
+  postId: number
+  postTitle: string
+  plannedTime: string
+  actualTime: string | null
+  result: string
+  retryAttempt: number
+  errorMessage: string | null
+  durationMs: number | null
+  createdAt: string
+}
+
+export interface PostPreviewDTO {
+  id: number
+  postId: number
+  postTitle: string
+  token: string
+  previewUrl: string
+  expiresAt: string
+  createdAt: string
+}
+
+export interface BatchScheduleDTO {
+  id: number
+  authorId: number
+  name: string | null
+  cronExpression: string | null
+  repeatIntervalDays: number | null
+  startDate: string
+  endDate: string | null
+  timezone: string
+  publishTime: string
+  status: string
+  postIds: number[]
+  assignedCount: number
+  publishedCount: number
+  failedCount: number
+  createdAt: string
+  updatedAt: string | null
+}
+
+export interface BatchScheduleRequest {
+  name?: string
+  cronExpression?: string
+  repeatIntervalDays?: number
+  startDate: string
+  endDate?: string
+  timezone?: string
+  publishTime?: string
+  postIds: number[]
+}
+
+export interface UpdateScheduleRequest {
+  scheduledAt: string
+  timezone?: string
+}
+
+export interface ScheduleStatsDTO {
+  totalTasks: number
+  successCount: number
+  failedCount: number
+  successRate: number
+  failureReasons: FailureReasonDTO[]
+}
+
+export interface FailureReasonDTO {
+  reason: string
+  count: number
+}
+
+export interface ScheduleCalendarDTO {
+  items: CalendarItemDTO[]
+}
+
+export interface CalendarItemDTO {
+  postId: number
+  title: string
+  scheduledAt: string
+  timezone: string | null
+  status: string
+  isRevision: boolean
+  parentPostId: number | null
 }

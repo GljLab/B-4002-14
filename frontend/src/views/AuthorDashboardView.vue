@@ -46,6 +46,12 @@ onMounted(loadStats)
       </el-card>
     </div>
 
+    <div class="quick-links">
+      <el-button type="primary" @click="$router.push('/author/posts')">我的文章</el-button>
+      <el-button type="warning" @click="$router.push('/author/schedule/calendar')">发布日历</el-button>
+      <el-button @click="$router.push('/author/stats')">数据统计</el-button>
+    </div>
+
     <el-card class="panel-card" v-if="stats">
       <template #header>
         <div class="panel-title-wrap">
@@ -114,6 +120,13 @@ onMounted(loadStats)
 
 .stat-card-avg {
   border-left: 4px solid #8b5cf6;
+}
+
+.quick-links {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
 }
 
 .stat-card :deep(.el-statistic__head) {

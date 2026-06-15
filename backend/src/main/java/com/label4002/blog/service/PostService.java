@@ -1,40 +1,60 @@
 package com.label4002.blog.service;
 
 import com.label4002.blog.dto.AuthorStatsDTO;
+import com.label4002.blog.dto.BatchScheduleDTO;
+import com.label4002.blog.dto.BatchScheduleRequest;
 import com.label4002.blog.dto.CategoryBreadcrumbDTO;
 import com.label4002.blog.dto.CreatePostRequest;
 import com.label4002.blog.dto.KeywordDTO;
 import com.label4002.blog.dto.PageResponse;
 import com.label4002.blog.dto.PostDetailDTO;
+import com.label4002.blog.dto.PostPreviewDTO;
 import com.label4002.blog.dto.PostSummaryDTO;
 import com.label4002.blog.dto.RevisionDiffDTO;
+import com.label4002.blog.dto.ScheduleCalendarDTO;
 import com.label4002.blog.dto.ScheduledTaskDTO;
+import com.label4002.blog.dto.ScheduledTaskLogDTO;
+import com.label4002.blog.dto.ScheduleStatsDTO;
 import com.label4002.blog.dto.UpdatePostRequest;
+import com.label4002.blog.entity.BatchScheduleEntity;
 import com.label4002.blog.entity.CategoryEntity;
 import com.label4002.blog.entity.KeywordEntity;
 import com.label4002.blog.entity.PostEntity;
+import com.label4002.blog.entity.PostPreviewEntity;
 import com.label4002.blog.entity.PostStatus;
+import com.label4002.blog.entity.ScheduledTaskLogEntity;
 import com.label4002.blog.entity.UserEntity;
+import com.label4002.blog.entity.UserRole;
 import com.label4002.blog.exception.BadRequestException;
 import com.label4002.blog.exception.ForbiddenException;
 import com.label4002.blog.exception.NotFoundException;
+import com.label4002.blog.repository.BatchScheduleRepository;
 import com.label4002.blog.repository.CategoryRepository;
 import com.label4002.blog.repository.FavoriteRepository;
 import com.label4002.blog.repository.KeywordRepository;
 import com.label4002.blog.repository.PostKeywordRepository;
+import com.label4002.blog.repository.PostPreviewRepository;
 import com.label4002.blog.repository.PostRepository;
+import com.label4002.blog.repository.ScheduledTaskLogRepository;
 import com.label4002.blog.repository.UserRepository;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 @Service
 public class PostService {
@@ -48,6 +68,10 @@ public class PostService {
     private final CategoryService categoryService;
     private final FavoriteRepository favoriteRepository;
     private final DiscussionService discussionService;
+    private final PostPreviewRepository postPreviewRepository;
+    private final ScheduledTaskLogRepository taskLogRepository;
+    private final BatchScheduleRepository batchScheduleRepository;
+    private final ObjectMapper objectMapper;
 
     public PostService(PostRepository postRepository,
                        UserRepository userRepository,
@@ -57,7 +81,11 @@ public class PostService {
                        KeywordRepository keywordRepository,
                        CategoryService categoryService,
                        FavoriteRepository favoriteRepository,
-                       DiscussionService discussionService) {
+                       DiscussionService discussionService,
+                       PostPreviewRepository postPreviewRepository,
+                       ScheduledTaskLogRepository taskLogRepository,
+                       BatchScheduleRepository batchScheduleRepository,
+                       ObjectMapper objectMapper) {
         this.postRepository = postRepository;
         this.userRepository = userRepository;
         this.categoryRepository = categoryRepository;
@@ -67,6 +95,10 @@ public class PostService {
         this.categoryService = categoryService;
         this.favoriteRepository = favoriteRepository;
         this.discussionService = discussionService;
+        this.postPreviewRepository = postPreviewRepository;
+        this.taskLogRepository = taskLogRepository;
+        this.batchScheduleRepository = batchScheduleRepository;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -136,10 +168,12 @@ public class PostService {
         post.setRevision(false);
 
         if (request.scheduledAt() != null) {
-            if (request.scheduledAt().isBefore(LocalDateTime.now())) {
+            LocalDateTime serverTime = ScheduledPublishService.convertToServerTime(request.scheduledAt(), request.timezone());
+            if (serverTime.isBefore(LocalDateTime.now())) {
                 throw new BadRequestException("预约上线时间不能早于当前时间");
             }
-            post.setScheduledAt(request.scheduledAt());
+            post.setScheduledAt(serverTime);
+            post.setTimezone(request.timezone());
         }
 
         if (request.categoryId() != null) {
@@ -190,10 +224,12 @@ public class PostService {
         post.setContent(request.content().trim());
 
         if (request.scheduledAt() != null) {
-            if (request.scheduledAt().isBefore(LocalDateTime.now())) {
+            LocalDateTime serverTime = ScheduledPublishService.convertToServerTime(request.scheduledAt(), request.timezone());
+            if (serverTime.isBefore(LocalDateTime.now())) {
                 throw new BadRequestException("预约上线时间不能早于当前时间");
             }
-            post.setScheduledAt(request.scheduledAt());
+            post.setScheduledAt(serverTime);
+            post.setTimezone(request.timezone());
         } else {
             post.setScheduledAt(null);
         }
@@ -585,7 +621,7 @@ public class PostService {
     }
 
     @Transactional
-    public void updateSchedule(Long userId, Long postId, LocalDateTime scheduledAt) {
+    public void updateSchedule(Long userId, Long postId, LocalDateTime scheduledAt, String timezone) {
         PostEntity post = postRepository.findById(postId)
                 .orElseThrow(() -> new NotFoundException("文章不存在"));
 
@@ -597,11 +633,13 @@ public class PostService {
             throw new BadRequestException("仅预约上线或草稿状态的文章可以设置预约时间");
         }
 
-        if (scheduledAt.isBefore(LocalDateTime.now())) {
+        LocalDateTime serverTime = ScheduledPublishService.convertToServerTime(scheduledAt, timezone);
+        if (serverTime.isBefore(LocalDateTime.now())) {
             throw new BadRequestException("预约上线时间不能早于当前时间");
         }
 
-        post.setScheduledAt(scheduledAt);
+        post.setScheduledAt(serverTime);
+        post.setTimezone(timezone);
         if (post.getStatus() == PostStatus.DRAFT) {
             post.setStatus(PostStatus.PENDING);
         } else {
@@ -636,6 +674,34 @@ public class PostService {
     }
 
     @Transactional
+    public void forcePublishScheduledInternal(Long postId) {
+        PostEntity post = postRepository.findById(postId)
+                .orElseThrow(() -> new NotFoundException("文章不存在"));
+
+        if (post.getStatus() != PostStatus.SCHEDULED) {
+            throw new BadRequestException("仅预约上线的文章可以发布");
+        }
+
+        if (post.isRevision()) {
+            PostEntity parentPost = post.getParentPost();
+            if (parentPost == null) {
+                throw new BadRequestException("修订版本未关联原文章");
+            }
+            applyRevisionToParent(post, parentPost);
+        } else {
+            post.setStatus(PostStatus.PUBLISHED);
+            post.setScheduledAt(null);
+            post.setRetryCount(0);
+            post.setLastRetryAt(null);
+            if (!post.isRevision()) {
+                discussionService.initPostSettings(post.getId());
+            }
+            postRepository.save(post);
+        }
+    }
+
+    @Transactional
+    @Deprecated
     public void publishScheduledPosts() {
         List<PostEntity> duePosts = postRepository.findScheduledPostsDue(PostStatus.SCHEDULED, LocalDateTime.now());
         for (PostEntity post : duePosts) {
@@ -758,9 +824,12 @@ public class PostService {
                 post.getAuthor().getId(),
                 post.getAuthor().getNickname(),
                 post.getScheduledAt(),
+                post.getTimezone(),
                 post.isRevision(),
                 post.getParentPost() != null ? post.getParentPost().getId() : null,
-                post.getStatus().name()
+                post.getStatus().name(),
+                post.getRetryCount(),
+                post.getLastRetryAt()
         );
     }
 
@@ -869,5 +938,305 @@ public class PostService {
             preview = preview + "\n\n...";
         }
         return preview;
+    }
+
+    @Transactional
+    public PostPreviewDTO createPreview(Long userId, Long postId) {
+        PostEntity post = postRepository.findById(postId)
+                .orElseThrow(() -> new NotFoundException("文章不存在"));
+
+        if (!post.getAuthor().getId().equals(userId)) {
+            throw new ForbiddenException("无权限操作他人的文章");
+        }
+
+        if (post.getStatus() != PostStatus.SCHEDULED && post.getStatus() != PostStatus.DRAFT
+                && post.getStatus() != PostStatus.PENDING) {
+            throw new BadRequestException("仅未发布状态的文章可以创建预览链接");
+        }
+
+        PostPreviewEntity preview = new PostPreviewEntity();
+        preview.setPost(post);
+        preview.setToken(UUID.randomUUID().toString().replace("-", ""));
+        preview.setExpiresAt(LocalDateTime.now().plusHours(24));
+        preview.setCreatedBy(userId);
+        postPreviewRepository.save(preview);
+
+        return new PostPreviewDTO(
+                preview.getId(),
+                post.getId(),
+                post.getTitle(),
+                preview.getToken(),
+                "/api/v1/preview/" + preview.getToken(),
+                preview.getExpiresAt(),
+                preview.getCreatedAt()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public PostDetailDTO getPreviewByToken(String token) {
+        PostPreviewEntity preview = postPreviewRepository.findByToken(token)
+                .orElseThrow(() -> new NotFoundException("预览链接不存在或已过期"));
+
+        if (preview.getExpiresAt().isBefore(LocalDateTime.now())) {
+            throw new NotFoundException("预览链接已过期");
+        }
+
+        return toDetail(preview.getPost());
+    }
+
+    @Transactional
+    public long cleanupExpiredPreviews() {
+        return postPreviewRepository.deleteByExpiresAtBefore(LocalDateTime.now());
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ScheduledTaskLogDTO> listTaskLogs(Long postId, int page, int size) {
+        int normalizedPage = Math.max(page, 1);
+        int normalizedSize = Math.min(Math.max(size, 1), 50);
+        PageRequest pageable = PageRequest.of(normalizedPage - 1, normalizedSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+
+        Page<ScheduledTaskLogEntity> logPage = taskLogRepository.findByPostIdOrderByCreatedAtDesc(postId, pageable);
+        List<ScheduledTaskLogDTO> items = logPage.getContent().stream()
+                .map(this::toTaskLogDTO)
+                .toList();
+
+        return new PageResponse<>(items, logPage.getTotalElements(), normalizedPage, normalizedSize);
+    }
+
+    @Transactional(readOnly = true)
+    public ScheduleStatsDTO getScheduleStats(LocalDateTime start, LocalDateTime end) {
+        if (start == null) start = LocalDateTime.now().minusDays(30);
+        if (end == null) end = LocalDateTime.now();
+
+        long successCount = taskLogRepository.countSuccessInRange(start, end);
+        long failedCount = taskLogRepository.countFailedInRange(start, end);
+        long totalTasks = taskLogRepository.countInRange(start, end);
+        double successRate = totalTasks > 0 ? (double) successCount / totalTasks * 100 : 0;
+
+        List<Object[]> failureReasonRows = taskLogRepository.findFailureReasonsInRange(start, end);
+        List<ScheduleStatsDTO.FailureReasonDTO> failureReasons = failureReasonRows.stream()
+                .map(row -> new ScheduleStatsDTO.FailureReasonDTO(
+                        (String) row[0] != null ? (String) row[0] : "未知错误",
+                        ((Number) row[1]).longValue()
+                ))
+                .limit(10)
+                .toList();
+
+        return new ScheduleStatsDTO(totalTasks, successCount, failedCount, successRate, failureReasons);
+    }
+
+    @Transactional(readOnly = true)
+    public ScheduleCalendarDTO getScheduleCalendar(int year, int month) {
+        LocalDateTime start = LocalDateTime.of(year, month, 1, 0, 0);
+        LocalDateTime end = start.plusMonths(1);
+
+        List<PostEntity> scheduledPosts = postRepository.findByStatusAndScheduledAtBetween(
+                PostStatus.SCHEDULED, start, end);
+        List<PostEntity> publishedPosts = postRepository.findByStatusAndScheduledAtBetween(
+                PostStatus.PUBLISHED, start, end);
+
+        List<ScheduleCalendarDTO.CalendarItem> items = new ArrayList<>();
+
+        for (PostEntity post : scheduledPosts) {
+            items.add(new ScheduleCalendarDTO.CalendarItem(
+                    post.getId(), post.getTitle(), post.getScheduledAt(),
+                    post.getTimezone(), "SCHEDULED", post.isRevision(),
+                    post.getParentPost() != null ? post.getParentPost().getId() : null
+            ));
+        }
+
+        for (PostEntity post : publishedPosts) {
+            if (post.getScheduledAt() != null) {
+                items.add(new ScheduleCalendarDTO.CalendarItem(
+                        post.getId(), post.getTitle(), post.getScheduledAt(),
+                        post.getTimezone(), "PUBLISHED", post.isRevision(),
+                        post.getParentPost() != null ? post.getParentPost().getId() : null
+                ));
+            }
+        }
+
+        return new ScheduleCalendarDTO(items);
+    }
+
+    @Transactional
+    public BatchScheduleDTO createBatchSchedule(Long authorId, BatchScheduleRequest request) {
+        UserEntity author = userRepository.findById(authorId)
+                .orElseThrow(() -> new NotFoundException("用户不存在"));
+
+        List<Long> postIds = request.postIds();
+        if (postIds == null || postIds.isEmpty()) {
+            throw new BadRequestException("请选择至少一篇文章");
+        }
+
+        for (Long postId : postIds) {
+            PostEntity post = postRepository.findById(postId)
+                    .orElseThrow(() -> new NotFoundException("文章不存在 id=" + postId));
+            if (!post.getAuthor().getId().equals(authorId)) {
+                throw new ForbiddenException("无权限操作他人的文章 id=" + postId);
+            }
+        }
+
+        BatchScheduleEntity batch = new BatchScheduleEntity();
+        batch.setAuthorId(authorId);
+        batch.setName(request.name());
+        batch.setCronExpression(request.cronExpression());
+        batch.setRepeatIntervalDays(request.repeatIntervalDays());
+        batch.setStartDate(request.startDate());
+        batch.setEndDate(request.endDate());
+        batch.setTimezone(request.timezone() != null ? request.timezone() : "Asia/Shanghai");
+        batch.setPublishTime(request.publishTime() != null ? request.publishTime() : LocalTime.of(9, 0));
+        batch.setStatus("ACTIVE");
+        batch.setPostIds(toJson(postIds));
+        batch.setAssignedCount(postIds.size());
+        batchScheduleRepository.save(batch);
+
+        assignBatchScheduleToPosts(batch);
+
+        return toBatchScheduleDTO(batch);
+    }
+
+    private void assignBatchScheduleToPosts(BatchScheduleEntity batch) {
+        List<Long> postIds = fromJson(batch.getPostIds());
+        if (postIds == null || postIds.isEmpty()) return;
+
+        LocalDate current = batch.getStartDate();
+        LocalDate end = batch.getEndDate() != null ? batch.getEndDate() : current.plusMonths(1);
+        String timezone = batch.getTimezone();
+        LocalTime publishTime = batch.getPublishTime();
+        Integer interval = batch.getRepeatIntervalDays();
+        String cronExpr = batch.getCronExpression();
+
+        int postIndex = 0;
+        while (current.isBefore(end) && postIndex < postIds.size()) {
+            boolean shouldPublish = false;
+            if (cronExpr != null) {
+                shouldPublish = matchesCronDay(current, cronExpr);
+            } else if (interval != null && interval > 0) {
+                long daysDiff = current.toEpochDay() - batch.getStartDate().toEpochDay();
+                shouldPublish = daysDiff % interval == 0;
+            } else {
+                shouldPublish = true;
+            }
+
+            if (shouldPublish) {
+                Long postId = postIds.get(postIndex);
+                PostEntity post = postRepository.findById(postId).orElse(null);
+                if (post != null && (post.getStatus() == PostStatus.DRAFT || post.getStatus() == PostStatus.REJECTED)) {
+                    LocalDateTime serverTime = ScheduledPublishService.convertToServerTime(
+                            LocalDateTime.of(current, publishTime), timezone);
+                    post.setScheduledAt(serverTime);
+                    post.setTimezone(timezone);
+                    post.setStatus(PostStatus.SCHEDULED);
+                    postRepository.save(post);
+                }
+                postIndex++;
+            }
+            current = current.plusDays(1);
+        }
+    }
+
+    private boolean matchesCronDay(LocalDate date, String cronExpr) {
+        String[] parts = cronExpr.trim().split("\\s+");
+        if (parts.length < 5) return true;
+
+        try {
+            String dowPart = parts[4];
+            if ("*".equals(dowPart) || "?".equals(dowPart)) return true;
+
+            java.time.DayOfWeek javaDow = date.getDayOfWeek();
+            int cronDow = javaDow.getValue() % 7 + 1;
+
+            for (String seg : dowPart.split(",")) {
+                if (seg.contains("-")) {
+                    String[] range = seg.split("-");
+                    int start = Integer.parseInt(range[0].trim());
+                    int end = Integer.parseInt(range[1].trim());
+                    if (cronDow >= start && cronDow <= end) return true;
+                } else {
+                    if (Integer.parseInt(seg.trim()) == cronDow) return true;
+                }
+            }
+        } catch (Exception ignored) {
+            return true;
+        }
+        return false;
+    }
+
+    @Transactional(readOnly = true)
+    public List<BatchScheduleDTO> listBatchSchedules(Long authorId) {
+        return batchScheduleRepository.findByAuthorIdOrderByCreatedAtDesc(authorId).stream()
+                .map(this::toBatchScheduleDTO)
+                .toList();
+    }
+
+    @Transactional
+    public void cancelBatchSchedule(Long authorId, Long batchId) {
+        BatchScheduleEntity batch = batchScheduleRepository.findById(batchId)
+                .orElseThrow(() -> new NotFoundException("批量计划不存在"));
+
+        if (!batch.getAuthorId().equals(authorId)) {
+            throw new ForbiddenException("无权限操作他人的批量计划");
+        }
+
+        batch.setStatus("CANCELLED");
+        batchScheduleRepository.save(batch);
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserEntity> findAdminUsers() {
+        return userRepository.findByRole(UserRole.ADMIN);
+    }
+
+    private String toJson(List<Long> postIds) {
+        try {
+            return objectMapper.writeValueAsString(postIds);
+        } catch (JsonProcessingException e) {
+            return "[]";
+        }
+    }
+
+    private List<Long> fromJson(String json) {
+        if (json == null || json.isBlank()) return Collections.emptyList();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<Long>>() {});
+        } catch (JsonProcessingException e) {
+            return Collections.emptyList();
+        }
+    }
+
+    private ScheduledTaskLogDTO toTaskLogDTO(ScheduledTaskLogEntity entity) {
+        return new ScheduledTaskLogDTO(
+                entity.getId(),
+                entity.getPost() != null ? entity.getPost().getId() : null,
+                entity.getPost() != null ? entity.getPost().getTitle() : "未知",
+                entity.getPlannedTime(),
+                entity.getActualTime(),
+                entity.getResult(),
+                entity.getRetryAttempt(),
+                entity.getErrorMessage(),
+                entity.getDurationMs(),
+                entity.getCreatedAt()
+        );
+    }
+
+    private BatchScheduleDTO toBatchScheduleDTO(BatchScheduleEntity entity) {
+        return new BatchScheduleDTO(
+                entity.getId(),
+                entity.getAuthorId(),
+                entity.getName(),
+                entity.getCronExpression(),
+                entity.getRepeatIntervalDays(),
+                entity.getStartDate(),
+                entity.getEndDate(),
+                entity.getTimezone(),
+                entity.getPublishTime(),
+                entity.getStatus(),
+                fromJson(entity.getPostIds()),
+                entity.getAssignedCount(),
+                entity.getPublishedCount(),
+                entity.getFailedCount(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt()
+        );
     }
 }

@@ -117,6 +117,17 @@ public class NotificationService {
         notificationRepository.save(notif);
     }
 
+    @Transactional
+    public void createScheduleFailureNotification(Long toUserId, Long postId, String postTitle, String errorMessage) {
+        NotificationEntity notif = new NotificationEntity();
+        notif.setUserId(toUserId);
+        notif.setType(NotificationEntity.NotificationType.SCHEDULE_FAILURE);
+        notif.setRelatedPostId(postId);
+        notif.setTitle("定时发布失败: " + truncate(postTitle, 50));
+        notif.setContent("文章「" + truncate(postTitle, 50) + "」定时发布失败，请手动处理。错误信息: " + truncate(errorMessage, 150));
+        notificationRepository.save(notif);
+    }
+
     @Transactional(readOnly = true)
     public Page<NotificationDTO> getNotifications(Long userId, Boolean onlyUnread, int page, int size) {
         Page<NotificationEntity> entities;
@@ -135,7 +146,7 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public UnreadNotificationCountDTO getUnreadCount(Long userId) {
         List<NotificationEntity> unread = notificationRepository.findByUserIdAndIsRead(userId, false);
-        long replyCount = 0, mentionCount = 0, upvoteCount = 0, reportResultCount = 0;
+        long replyCount = 0, mentionCount = 0, upvoteCount = 0, reportResultCount = 0, scheduleFailureCount = 0;
 
         for (NotificationEntity n : unread) {
             switch (n.getType()) {
@@ -143,6 +154,7 @@ public class NotificationService {
                 case MENTION -> mentionCount++;
                 case UPVOTE -> upvoteCount++;
                 case REPORT_RESULT -> reportResultCount++;
+                case SCHEDULE_FAILURE -> scheduleFailureCount++;
             }
         }
 

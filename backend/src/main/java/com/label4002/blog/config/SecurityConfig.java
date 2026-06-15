@@ -71,6 +71,7 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/reader/*").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/collections/public/**").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/collections/ranking").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/preview/*").permitAll();
                     auth.requestMatchers("/api/v1/collections/**").authenticated();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/discussions/posts/*").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/discussions/*/replies").permitAll();

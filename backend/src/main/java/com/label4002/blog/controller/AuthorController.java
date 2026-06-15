@@ -122,8 +122,9 @@ public class AuthorController {
     @PutMapping("/posts/{id}/schedule")
     public MessageResponse updateSchedule(@AuthenticationPrincipal AppUserPrincipal principal,
                                           @PathVariable Long id,
-                                          @RequestParam LocalDateTime scheduledAt) {
-        postService.updateSchedule(principal.getId(), id, scheduledAt);
+                                          @RequestParam LocalDateTime scheduledAt,
+                                          @RequestParam(required = false, defaultValue = "Asia/Shanghai") String timezone) {
+        postService.updateSchedule(principal.getId(), id, scheduledAt, timezone);
         return new MessageResponse("预约上线时间已更新");
     }
 

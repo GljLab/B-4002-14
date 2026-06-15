@@ -101,4 +101,7 @@ public interface PostRepository extends JpaRepository<PostEntity, Long> {
 
     @Query("SELECT p FROM PostEntity p WHERE p.revision = true AND p.parentPost.id = :parentPostId")
     Optional<PostEntity> findRevisionByParentPostId(@Param("parentPostId") Long parentPostId);
+
+    @Query("SELECT p FROM PostEntity p WHERE p.status = :status AND p.scheduledAt IS NOT NULL AND p.scheduledAt BETWEEN :start AND :end ORDER BY p.scheduledAt ASC")
+    List<PostEntity> findByStatusAndScheduledAtBetween(@Param("status") PostStatus status, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
 }
